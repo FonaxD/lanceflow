@@ -153,6 +153,9 @@ const state = {
 };
 let cachedAccountId = String(savedData.profile?.id || "");
 let hasCachedAuthenticatedState = Boolean(savedData.profile?.loggedIn);
+let pioneerRemaining = null;
+let pioneerRemainingRequestId = 0;
+let pioneerClaimPending = false;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const money = amount => `${new Intl.NumberFormat("ru-RU").format(amount)} ₽`;
@@ -161,6 +164,11 @@ const makeId = prefix => `${prefix}-${typeof crypto !== "undefined" && crypto.ra
 
 function isAuthenticated() {
   return Boolean(state.session?.user);
+}
+
+if (!isAuthenticated()) {
+  localStorage.removeItem("lanceflow-reserved");
+  localStorage.removeItem("lanceflow-spots-left");
 }
 
 function requireAuthentication(prompt = "Войдите или зарегистрируйтесь, чтобы продолжить.") {
@@ -172,6 +180,7 @@ function requireAuthentication(prompt = "Войдите или зарегист�
 function clearAccountScopedState() {
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem("lanceflow-reserved");
+  localStorage.removeItem("lanceflow-spots-left");
   cachedAccountId = "";
   hasCachedAuthenticatedState = false;
   state.session = null;
@@ -220,9 +229,7 @@ function getSupabaseClient() {
 }
 
 function isPioneer() {
-  return state.profile.loggedIn
-    ? Boolean(state.profile.isPioneer)
-    : localStorage.getItem("lanceflow-reserved") === "true";
+  return isAuthenticated() && state.profile.loggedIn && Boolean(state.profile.isPioneer);
 }
 
 function reportSupabaseError(action, error, fallbackMessage) {
@@ -251,10 +258,10 @@ function mapSupabaseProfile(user, row) {
     isPioneer: Boolean(row.is_pioneer),
     role: row.role || "user"
   };
-  if (state.profile.isPioneer) localStorage.setItem("lanceflow-reserved", "true");
   saveData();
   updateAuthControls();
   initReservation();
+  updateCommissionDisplays();
   renderMarket();
   if ($("#appModal").classList.contains("is-open") && $(".profile-tab")) {
     const activeTab = $(".profile-tab.is-active")?.dataset.profileTab || "deals";
@@ -663,6 +670,7 @@ async function initializeSupabase() {
     }
     return;
   }
+  void refreshPioneerRemaining();
   try {
     sb.auth.onAuthStateChange((_event, session) => {
       window.setTimeout(() => { void handleSupabaseSession(session); }, 0);
@@ -818,6 +826,15 @@ function getPlatformCommission() {
   if (isPioneer()) return 0;
   const level = getExperienceLevel(state.profile.sellerExp).level;
   return level === 1 ? 7 : level < 4 ? 6 : 4;
+}
+
+function updateCommissionDisplays() {
+  $$(".commission-summary").forEach(summary => {
+    const value = $("strong", summary);
+    const note = $("small", summary);
+    if (value) value.textContent = `${getPlatformCommission()}%`;
+    if (note) note.textContent = `Ниже рыночных 15–20%${isPioneer() ? " · Первопроходец навсегда" : ""}`;
+  });
 }
 
 function awardExperience(role, amount, awardKey) {
@@ -1082,15 +1099,17 @@ function openWelcomeTour() {
     ["02", "Честный рост через EXP — без платного продвижения", "Получайте опыт за реальные действия и повышайте свой уровень."],
     ["03", "0% комиссии навсегда для первых 100 Первопроходцев (эскроу скоро)", "Забронируйте место, чтобы закрепить статус Первопроходца."]
   ];
-  showModal(`<div class="modal-eyebrow">LanceFlow Beta · welcome-тур</div><h2 class="modal-title">Добро пожаловать в LanceFlow Beta</h2><p class="modal-lead">Коротко о том, как начать и что уже доступно в бета-версии.</p><div class="welcome-steps">${steps.map(([number, title, description]) => `<article class="welcome-step"><span>${number}</span><div><h3>${title}</h3><p>${description}</p></div></article>`).join("")}</div><div class="welcome-actions"><button type="button" class="primary-button" data-onboarding-start>Начать работу</button><button type="button" class="welcome-reserve" data-onboarding-reserve>Забронировать место Первопроходца</button></div>`, true);
+  showModal(`<div class="modal-eyebrow">LanceFlow Beta · welcome-тур</div><h2 class="modal-title">Добро пожаловать в LanceFlow Beta</h2><p class="modal-lead">Коротко о том, как начать и что уже доступно в бета-версии.</p><div class="welcome-steps">${steps.map(([number, title, description]) => `<article class="welcome-step"><span>${number}</span><div><h3>${title}</h3><p>${description}</p></div></article>`).join("")}</div><div class="welcome-actions"><button type="button" class="primary-button" data-onboarding-start>Начать работу</button><button type="button" class="welcome-reserve" data-pioneer-claim data-onboarding-reserve>Забронировать место Первопроходца</button></div>`, true);
+  initReservation();
 }
 
 function openBetaModal() {
-  showModal(`<div class="modal-eyebrow">LanceFlow · открытая бета</div><h2 class="modal-title">О бета-версии LanceFlow</h2><p class="modal-lead">Ключевые возможности и важные условия на время тестирования.</p><div class="beta-info-grid"><article class="beta-info-card"><span>01 · Уже работает</span><h3>От публикации до сделки</h3><p>Регистрация, профили с двойной шкалой EXP, каталог услуг, биржа заказов с приватными откликами и чат сделки.</p></article><article class="beta-info-card"><span>02 · Оплата и безопасность</span><h3>Расчёты напрямую</h3><p>Во время беты участники рассчитываются напрямую по схеме 50/50 или поэтапно. Банковское эскроу («Безопасная сделка») и вывод средств находятся в разработке.</p></article><article class="beta-info-card"><span>03 · Бонус участникам</span><h3>0% комиссии Первопроходцам</h3><p>Первые 100 участников закрепляют комиссию площадки 0% навсегда. Базовая ставка после релиза составит от 4% до 7%.</p></article></div><div class="beta-modal-actions"><button type="button" class="primary-button" data-beta-reserve>Забронировать место Первопроходца</button><button type="button" class="text-button" data-open-feedback>Сообщить об ошибке / Идея</button></div>`, true);
+  showModal(`<div class="modal-eyebrow">LanceFlow · открытая бета</div><h2 class="modal-title">О бета-версии LanceFlow</h2><p class="modal-lead">Ключевые возможности и важные условия на время тестирования.</p><div class="beta-info-grid"><article class="beta-info-card"><span>01 · Уже работает</span><h3>От публикации до сделки</h3><p>Регистрация, профили с двойной шкалой EXP, каталог услуг, биржа заказов с приватными откликами и чат сделки.</p></article><article class="beta-info-card"><span>02 · Оплата и безопасность</span><h3>Расчёты напрямую</h3><p>Во время беты участники рассчитываются напрямую по схеме 50/50 или поэтапно. Банковское эскроу («Безопасная сделка») и вывод средств находятся в разработке.</p></article><article class="beta-info-card"><span>03 · Бонус участникам</span><h3>0% комиссии Первопроходцам</h3><p>Первые 100 участников закрепляют комиссию площадки 0% навсегда. Базовая ставка после релиза составит от 4% до 7%.</p></article></div><div class="beta-modal-actions"><button type="button" class="primary-button" data-pioneer-claim>Забронировать место Первопроходца</button><button type="button" class="text-button" data-open-feedback>Сообщить об ошибке / Идея</button></div>`, true);
+  initReservation();
 }
 
 function openFaqModal() {
-  showModal(`<div class="modal-eyebrow">LanceFlow Beta · правила</div><h2 class="modal-title">Правила и FAQ</h2><div class="faq-list"><details class="faq-item" open><summary>Как работает статус Первопроходца?</summary><p>Первые 100 пользователей могут забронировать статус с комиссией площадки 0% навсегда. В бета-версии бронь сохраняется на этом устройстве; привязка к аккаунту появится с облачной базой.</p></details><details class="faq-item"><summary>За что начисляется EXP?</summary><p>Опыт начисляется за заполнение профиля, первую публикацию, завершённую сделку и отзыв. Уровень отражает активность и влияет на бесплатный лимит откликов.</p></details><details class="faq-item"><summary>Как защищены условия сделки?</summary><p>Участники фиксируют ТЗ, этапы, сумму и схему оплаты в чате. Во время бета-теста расчёты проводятся напрямую: эскроу пока не работает. Не передавайте исходники до подтверждения оплаты.</p></details></div>`, true);
+  showModal(`<div class="modal-eyebrow">LanceFlow Beta · правила</div><h2 class="modal-title">Правила и FAQ</h2><div class="faq-list"><details class="faq-item" open><summary>Как работает статус Первопроходца?</summary><p>Первые 100 пользователей с аккаунтом могут забронировать статус с комиссией площадки 0% навсегда. Наличие мест и статус брони проверяются через Supabase.</p></details><details class="faq-item"><summary>За что начисляется EXP?</summary><p>Опыт начисляется за заполнение профиля, первую публикацию, завершённую сделку и отзыв. Уровень отражает активность и влияет на бесплатный лимит откликов.</p></details><details class="faq-item"><summary>Как защищены условия сделки?</summary><p>Участники фиксируют ТЗ, этапы, сумму и схему оплаты в чате. Во время бета-теста расчёты проводятся напрямую: эскроу пока не работает. Не передавайте исходники до подтверждения оплаты.</p></details></div>`, true);
 }
 
 function openFeedbackModal() {
@@ -1744,31 +1763,117 @@ function initTheme() {
   $(".theme-toggle").setAttribute("aria-label", document.documentElement.dataset.theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему");
 }
 
-function initReservation() {
-  if (!isPioneer()) {
-    $("#spotsLeft").textContent = localStorage.getItem("lanceflow-spots-left") || "84";
-    $("#reserveSpot").innerHTML = 'Забронировать место <span>→</span>';
-    return;
-  }
-  $("#spotsLeft").textContent = localStorage.getItem("lanceflow-spots-left") || "83";
-  $("#reserveSpot").textContent = "Место забронировано ✓";
+function readPioneerRemaining(value) {
+  const result = Array.isArray(value) ? value[0] : value;
+  const count = result && typeof result === "object"
+    ? result.remaining ?? result.pioneer_remaining
+    : result;
+  if (count === null || count === undefined || count === "") return null;
+  const remaining = Number(count);
+  return Number.isInteger(remaining) && remaining >= 0 && remaining <= 100 ? remaining : null;
 }
 
-async function reservePioneerSpot() {
-  if (isPioneer()) {
-    notify("Ваше место уже забронировано.", true);
+function setPioneerRemaining(remaining) {
+  pioneerRemainingRequestId += 1;
+  pioneerRemaining = remaining;
+  $("#pioneer-remaining-count").textContent = String(remaining);
+  $("#pioneer-remaining-label").hidden = remaining === 0;
+  $("#pioneer-full-message").hidden = remaining !== 0;
+  const claimed = 100 - remaining;
+  const progress = $(".pioneer-progress span");
+  progress.style.width = `${claimed}%`;
+  $(".pioneer-progress").setAttribute("aria-label", `Занято ${claimed} из 100 мест`);
+  initReservation();
+}
+
+async function refreshPioneerRemaining() {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const requestId = ++pioneerRemainingRequestId;
+  try {
+    const { data, error } = await sb.rpc("get_pioneer_remaining");
+    if (error) throw error;
+    if (requestId !== pioneerRemainingRequestId) return pioneerRemaining;
+    const remaining = readPioneerRemaining(data);
+    if (remaining === null) throw new Error("Supabase returned an invalid Pioneer remaining count.");
+    setPioneerRemaining(remaining);
+    return remaining;
+  } catch (error) {
+    if (requestId === pioneerRemainingRequestId) {
+      reportSupabaseError("Pioneer count load", error, "Не удалось обновить число мест Первопроходца.");
+    }
+    return null;
+  }
+}
+
+function initReservation() {
+  const claimed = isPioneer();
+  const full = pioneerRemaining === 0;
+  $$("[data-pioneer-claim]").forEach(button => {
+    if (!button.dataset.pioneerDefaultLabel) button.dataset.pioneerDefaultLabel = button.textContent.trim();
+    button.disabled = pioneerClaimPending || claimed || full;
+    button.textContent = pioneerClaimPending
+      ? "Бронируем место…"
+      : claimed
+      ? "✓ Статус Первопроходца активен"
+      : full
+      ? "Все 100 мест заняты"
+      : button.dataset.pioneerDefaultLabel;
+  });
+}
+
+async function handleClaimPioneer() {
+  closeModal();
+  if (!isAuthenticated()) {
+    openAuthModal("signin", "Войдите или зарегистрируйтесь, чтобы забронировать место Первопроходца (0% комиссии навсегда)");
     return;
   }
-  state.profile.isPioneer = true;
-  localStorage.setItem("lanceflow-reserved", "true");
-  const spots = Math.max(0, Number($("#spotsLeft").textContent) - 1);
-  localStorage.setItem("lanceflow-spots-left", String(spots));
-  $("#spotsLeft").textContent = spots;
-  $("#reserveSpot").textContent = "Место забронировано ✓";
-  saveData();
-  const profileSynced = await upsertSupabaseProfile({ is_pioneer: true });
-  if (profileSynced) notify("Место Первопроходца забронировано!", true);
-  checkAchievements();
+  if (isPioneer()) {
+    initReservation();
+    return;
+  }
+  if (pioneerRemaining === 0) {
+    initReservation();
+    notify("Все 100 мест Первопроходца уже заняты.");
+    return;
+  }
+  const sb = getSupabaseClient();
+  if (!sb) {
+    notify("Бронирование статуса Первопроходца временно недоступно: нет подключения к Supabase.");
+    return;
+  }
+  if (pioneerClaimPending) return;
+
+  pioneerClaimPending = true;
+  initReservation();
+  try {
+    const { data, error } = await sb.rpc("claim_pioneer_status");
+    if (error) throw error;
+    const result = Array.isArray(data) ? data[0] : data;
+    const remaining = readPioneerRemaining(result);
+    if (result?.ok !== true) {
+      if (remaining !== null) setPioneerRemaining(remaining);
+      else await refreshPioneerRemaining();
+      notify(result?.message || (pioneerRemaining === 0
+        ? "Все 100 мест Первопроходца уже заняты."
+        : "Не удалось забронировать место Первопроходца. Попробуйте ещё раз."));
+      return;
+    }
+
+    state.profile.isPioneer = true;
+    saveData();
+    if (remaining !== null) setPioneerRemaining(remaining);
+    else await refreshPioneerRemaining();
+    updateCommissionDisplays();
+    renderAchievements();
+    checkAchievements();
+    notify("Поздравляем! Статус Первопроходца активирован — комиссия 0% навсегда.", true);
+  } catch (error) {
+    reportSupabaseError("Pioneer claim", error, "Не удалось забронировать место Первопроходца. Попробуйте ещё раз.");
+  } finally {
+    pioneerClaimPending = false;
+    initReservation();
+  }
 }
 
 function initializeExperienceAwards() {
@@ -1809,6 +1914,12 @@ document.addEventListener("click", event => {
   if (!event.target.closest(".category-quick-filter")) {
     $("#headerCategoryOptions").hidden = true;
     $("#categoryQuickButton").setAttribute("aria-expanded", "false");
+  }
+  const pioneerClaimButton = event.target.closest("[data-pioneer-claim]");
+  if (pioneerClaimButton) {
+    if (pioneerClaimButton.matches("[data-onboarding-reserve]")) completeOnboarding();
+    void handleClaimPioneer();
+    return;
   }
   const viewButton = event.target.closest("[data-view]");
   if (viewButton) return setView(viewButton.dataset.view);
@@ -1883,15 +1994,7 @@ document.addEventListener("click", event => {
   if (event.target.closest("[data-open-beta]")) return openBetaModal();
   if (event.target.closest("[data-open-faq]")) openFaqModal();
   if (event.target.closest("[data-open-feedback]")) openFeedbackModal();
-  if (event.target.closest("[data-beta-reserve]")) {
-    closeModal();
-    reservePioneerSpot();
-  }
   if (event.target.closest("[data-onboarding-start]")) completeOnboarding();
-  if (event.target.closest("[data-onboarding-reserve]")) {
-    completeOnboarding();
-    reservePioneerSpot();
-  }
   if (event.target.closest("[data-open-auth]")) {
     if (isAuthenticated()) openProfile();
     else openAuthModal();
@@ -1990,7 +2093,6 @@ document.addEventListener("click", event => {
     updateQuery(quickTag.dataset.query);
     $("#market").scrollIntoView({ behavior: "smooth" });
   }
-  if (event.target.closest("#reserveSpot")) void reservePioneerSpot();
   if (event.target.closest(".theme-toggle")) {
     const dark = document.documentElement.dataset.theme !== "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";

@@ -82,7 +82,7 @@
         <div class="hero-content">
           <div class="eyebrow"><span class="live-dot"></span> Работа, которая движет вперёд</div>
           <h1>Находите проверенных<br class="desktop-break"> специалистов или заказы <span>за минуты</span></h1>
-          <p class="hero-copy">Тысячи талантов и проектов — в одном месте. Без лишнего поиска, с понятными условиями.</p>
+          <p class="hero-copy">Услуги с калькулятором цены и заказы в пару кликов — честный старт без навязанных платных продвижений</p>
           <label class="hero-search search-field">
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.6"/><path d="m13 13 4 4"/></svg>
             <input id="heroSearch" type="search" placeholder="Что хотите найти? Например, дизайн логотипа" aria-label="Поиск услуг и заказов">
@@ -92,17 +92,17 @@
         </div>
         <div class="hero-art" aria-hidden="true">
           <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
-          <div class="art-card art-card-main"><div class="art-spark">✳</div><div class="art-card-lines"><i></i><i></i><i></i></div><div class="art-card-bottom"><span class="art-avatar av-one"></span><span class="art-avatar av-two"></span><span class="art-avatar av-three"></span><b>+2.4k</b></div></div>
+          <div class="art-card art-card-main"><div class="art-spark">✳</div><div class="art-card-lines"><i></i><i></i><i></i></div><div class="art-card-bottom"><b>0%</b><small>комиссия первопроходцам</small></div></div>
           <div class="art-note"><span class="note-icon">↗</span><div><b>Проект сдан</b><small>Точно в срок</small></div><span class="note-check">✓</span></div>
-          <div class="art-rating"><span>★★★★★</span><b>4.9</b><small>средний рейтинг</small></div>
+          <div class="art-rating"><span>↗</span><b>EXP</b><small>честный рост уровня</small></div>
           <span class="art-star star-a">✦</span><span class="art-star star-b">✳</span>
         </div>
       </div>
       <div class="pioneer-banner">
         <div class="pioneer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2Z"/><path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/></svg></div>
-        <div class="pioneer-text"><strong>Статус Первопроходца</strong><span><b>0% комиссии навсегда</b> <i>— осталось <strong id="spotsLeft">84</strong> из 100 мест</i></span></div>
-        <div class="pioneer-progress" aria-label="Занято 16 из 100 мест"><span></span></div>
-        <button class="pioneer-cta" id="reserveSpot">Забронировать место <span>→</span></button>
+        <div class="pioneer-text"><strong>Статус Первопроходца</strong><span><b>0% комиссии навсегда</b> <i id="pioneer-remaining-label">— осталось <strong id="pioneer-remaining-count" aria-live="polite">…</strong> из 100 мест</i><i id="pioneer-full-message" hidden>Все 100 мест заняты</i></span></div>
+        <div class="pioneer-progress" aria-label="Число занятых мест"><span></span></div>
+        <button class="pioneer-cta" id="reserveSpot" data-pioneer-claim>Забронировать место →</button>
         <span class="pioneer-sparkle">✦</span>
       </div>
     </section>
