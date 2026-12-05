@@ -43,11 +43,14 @@
       <button class="nav-tab is-active" data-view="services">Каталог услуг</button>
       <button class="nav-tab" data-view="orders">Биржа заказов</button>
     </nav>
-    <label class="header-search search-field">
+    <div class="header-search search-field">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.6"/><path d="m13 13 4 4"/></svg>
       <input id="headerSearch" type="search" placeholder="Найти услугу или заказ" aria-label="Быстрый поиск">
-      <kbd>⌘ K</kbd>
-    </label>
+      <div class="category-quick-filter">
+        <button type="button" class="category-quick-button" id="categoryQuickButton" aria-label="Категории" aria-expanded="false" aria-controls="headerCategoryOptions"><span class="category-quick-label">Категории</span></button>
+        <div class="category-quick-menu" id="headerCategoryOptions" hidden></div>
+      </div>
+    </div>
     <div class="header-actions">
       <div class="notification-wrap">
         <button class="icon-button notification-toggle" id="notificationToggle" aria-label="Уведомления" aria-expanded="false" title="Уведомления">

@@ -103,7 +103,7 @@ services.splice(0, services.length, ...mergeStoredItems(services, savedData.serv
 orders.splice(0, orders.length, ...mergeStoredItems(orders, savedData.orders));
 normalizeListings();
 const guestProfileDefaults = {
-  name: "Мария",
+  name: "",
   city: "",
   specialization: "",
   about: "",
@@ -137,11 +137,10 @@ const state = {
   remoteListingsLoaded: false,
   profile: {
     ...guestProfileDefaults,
-    ...(savedData.profile || {}),
     id: "",
     email: "",
     loggedIn: false,
-    isPioneer: Boolean(savedData.profile?.isPioneer)
+    isPioneer: false
   },
   experienceAwards: new Set(Array.isArray(savedData.experienceAwards) ? savedData.experienceAwards : []),
   favoriteServices: new Set(Array.isArray(savedData.favoriteServices) ? savedData.favoriteServices : []),
@@ -159,6 +158,16 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const money = amount => `${new Intl.NumberFormat("ru-RU").format(amount)} ₽`;
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 const makeId = prefix => `${prefix}-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
+
+function isAuthenticated() {
+  return Boolean(state.session?.user);
+}
+
+function requireAuthentication(prompt = "Войдите или зарегистрируйтесь, чтобы продолжить.") {
+  if (isAuthenticated()) return true;
+  openAuthModal("signin", prompt);
+  return false;
+}
 
 function clearAccountScopedState() {
   localStorage.removeItem(STORAGE_KEY);
@@ -235,6 +244,7 @@ function mapSupabaseProfile(user, row) {
     portfolioUrl: row.portfolio_url ?? state.profile.portfolioUrl,
     contact: row.contact ?? state.profile.contact,
     avatarUrl: row.avatar_url ?? state.profile.avatarUrl,
+    avatarColor: row.avatar_bg ?? row.avatarBg ?? state.profile.avatarColor,
     sellerExp: Number(row.seller_exp) || 0,
     buyerExp: Number(row.buyer_exp) || 0,
     monthlyProposalsUsed: Number(row.monthly_proposals_used) || 0,
@@ -263,6 +273,7 @@ function supabaseProfilePayload(user, overrides = {}) {
     portfolio_url: state.profile.portfolioUrl || "",
     contact: state.profile.contact || "",
     avatar_url: state.profile.avatarUrl || "",
+    avatar_bg: safeAvatarColor(),
     seller_exp: Number(state.profile.sellerExp) || 0,
     buyer_exp: Number(state.profile.buyerExp) || 0,
     monthly_proposals_used: Number(state.profile.monthlyProposalsUsed) || 0,
@@ -599,8 +610,8 @@ async function loadSupabaseDeals(user) {
 function updateAuthControls() {
   const button = $(".header-login");
   if (button) {
-    button.textContent = state.profile.loggedIn ? "Аккаунт" : "Войти";
-    button.setAttribute("aria-label", state.profile.loggedIn ? "Открыть аккаунт" : "Войти");
+    button.textContent = isAuthenticated() ? "Аккаунт" : "Войти";
+    button.setAttribute("aria-label", isAuthenticated() ? "Открыть аккаунт" : "Войти");
   }
 }
 
@@ -701,7 +712,8 @@ function safeHttpUrl(value) {
 }
 
 function safeAvatarColor() {
-  return /^#[\da-f]{6}$/i.test(state.profile.avatarColor || "") ? state.profile.avatarColor : "#e98275";
+  const color = state.profile.avatarColor || state.profile.avatarBg;
+  return /^#[\da-f]{6}$/i.test(color || "") ? color : "#e98275";
 }
 
 function safeAvatarData(value) {
@@ -721,7 +733,7 @@ function renderProfileAvatar(element) {
     image.alt = "";
     element.append(image);
   } else {
-    element.textContent = (state.profile.name || "М").slice(0, 1).toUpperCase();
+    element.textContent = (state.profile.name || "?").slice(0, 1).toUpperCase();
   }
 }
 
@@ -840,7 +852,7 @@ function saveData() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       services,
       orders,
-      profile: state.profile,
+      profile: isAuthenticated() ? state.profile : undefined,
       experienceAwards: [...state.experienceAwards],
       favoriteServices: [...state.favoriteServices],
       favoriteOrders: [...state.favoriteOrders],
@@ -893,6 +905,10 @@ function renderCategories() {
   $("#categories").innerHTML = categories.map(category =>
     `<button class="category-chip ${category === state.category ? "is-active" : ""}" data-category="${category}">${category}</button>`
   ).join("");
+  $("#headerCategoryOptions").innerHTML = categories.map((category, index) => {
+    const label = index === 0 ? "Все категории" : category;
+    return `<button type="button" class="category-quick-option ${category === state.category ? "is-active" : ""}" data-quick-category="${escapeHtml(category)}" aria-pressed="${category === state.category}">${escapeHtml(label)}</button>`;
+  }).join("");
 }
 
 function isDemoService(service) {
@@ -1135,6 +1151,7 @@ function toggleFavorite(type, id) {
 }
 
 function openCreateChooser() {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы размещать заказы и услуги.")) return;
   showModal(`<div class="modal-eyebrow">LanceFlow · начать</div><h2 class="modal-title">Что создаём?</h2><p class="modal-lead">Выберите формат — поможем быстро оформить публикацию.</p><div class="create-choices"><button class="create-choice" data-create-type="order"><span class="choice-icon">⌑</span><b>Разместить заказ</b><small>Опишите задачу и найдите исполнителя</small><span class="choice-arrow">→</span></button><button class="create-choice" data-create-type="service"><span class="choice-icon">✳</span><b>Создать услугу</b><small>Расскажите о предложении и получайте заказы</small><span class="choice-arrow">→</span></button></div>`);
 }
 
@@ -1158,6 +1175,7 @@ function generatedBrief() {
 }
 
 function renderOrderWizard() {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы разместить заказ.")) return;
   const step = orderDraft.step;
   const progress = `<div class="wizard-progress">${[1, 2, 3].map(item => `<span class="${item <= step ? "is-done" : ""}">${item}</span>`).join("")}</div>`;
   let body = "";
@@ -1172,6 +1190,7 @@ function renderOrderWizard() {
 }
 
 function openServiceForm() {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы разместить услугу.")) return;
   showModal(`<div class="modal-eyebrow">LanceFlow · предложение</div><h2 class="modal-title">Создать услугу</h2><p class="modal-lead">Заполните карточку. Ваше предложение сразу появится в каталоге.</p><form id="servicePublishForm" class="modal-form"><label class="form-field"><span>Название услуги</span><input name="title" required maxlength="100" placeholder="Например, разработаю фирменный стиль"></label><div class="form-row"><label class="form-field"><span>Рубрика</span><select name="category" required><option value="">Выберите рубрику</option>${categories.slice(1).map(item => `<option>${escapeHtml(item)}</option>`).join("")}</select></label><label class="form-field"><span>Стартовая цена, ₽</span><input name="price" type="number" min="1" step="1" required placeholder="3500"></label></div><div class="form-row"><label class="form-field"><span>Срок выполнения</span><input name="time" required maxlength="40" placeholder="Например, 3 дня"></label><label class="form-field"><span>Короткое описание</span><input name="description" required maxlength="180" placeholder="Что получит заказчик?"></label></div><div class="form-field"><span>Опции калькулятора (до 3)</span><div class="option-editor">${[1, 2, 3].map(i => `<div class="form-row option-editor-row"><input name="optionTitle${i}" maxlength="45" placeholder="Название опции ${i}"><input name="optionPrice${i}" type="number" min="0" step="1" placeholder="Доплата, ₽"></div>`).join("")}</div></div><button class="primary-button modal-submit" type="submit">Опубликовать услугу →</button></form>`, true);
 }
 
@@ -1198,11 +1217,12 @@ function openPublicProfile(name) {
 const profileTabs = [["deals", "Активные сделки и чаты"], ["listings", "Мои услуги и заказы"], ["favorites", "Избранное"], ["backup", "Бэкап данных (JSON)"], ["balance", "Баланс и вывод · Скоро"]];
 
 function openProfile(tab = "deals") {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы открыть профиль.")) return;
   state.activePublicProfile = null;
   const visibleProfileTabs = state.profile.role === "admin" ? [...profileTabs, ["admin", "Модерация · Admin"]] : profileTabs;
   if (tab === "admin" && state.profile.role !== "admin") tab = "deals";
-  const signOutButton = state.profile.loggedIn ? '<button class="text-button profile-sign-out" id="signOutButton" type="button">Выйти из аккаунта</button>' : "";
-  showModal(`<div id="profileModal"><div class="modal-eyebrow">Аккаунт LanceFlow</div><div class="profile-modal-heading"><div><h2 class="modal-title">Мой профиль</h2><p class="modal-lead">${state.profile.loggedIn ? `Вход выполнен: ${escapeHtml(state.profile.email)}` : "Ваши данные и рабочее пространство"}</p>${signOutButton}</div><div class="profile-avatar-control"><button class="profile-avatar-button" id="profileAvatarButton" type="button" aria-label="Загрузить фотографию"><span class="profile-large-avatar" id="profileLargeAvatar"></span><small>Изменить фото</small></button><label class="avatar-color-control">Фон <input id="profileAvatarColor" type="color" value="${escapeHtml(state.profile.avatarColor || "#e98275")}" aria-label="Цвет фона аватара"></label><input id="profileAvatarFile" type="file" accept="image/*" hidden></div></div><div class="experience-panel" id="experiencePanel"></div><form id="profileForm" class="profile-edit-form"><label class="form-field"><span>Имя</span><input name="name" required maxlength="50" value="${escapeHtml(state.profile.name)}"></label><div class="form-row"><label class="form-field"><span>Город</span><input name="city" maxlength="60" value="${escapeHtml(state.profile.city)}" placeholder="Например, Казань"></label><label class="form-field"><span>Специализация</span><input name="specialization" maxlength="80" value="${escapeHtml(state.profile.specialization)}" placeholder="Например, веб-дизайн"></label></div><label class="form-field"><span>О себе</span><textarea name="about" rows="2" maxlength="300" placeholder="Коротко расскажите о себе">${escapeHtml(state.profile.about)}</textarea></label><div class="form-row"><label class="form-field"><span>Ссылка на портфолио</span><input name="portfolioUrl" type="url" maxlength="300" value="${escapeHtml(state.profile.portfolioUrl || "")}" placeholder="https://example.com"></label><label class="form-field"><span>Telegram / Контакт</span><input name="contact" maxlength="100" value="${escapeHtml(state.profile.contact || "")}" placeholder="@username или телефон"></label></div><button class="text-button profile-save" type="submit">Сохранить профиль</button></form><div class="achievements-block"><h3 class="subsection-title">Полка ачивок</h3><div class="achievement-shelf" id="achievementShelf"></div></div><div class="profile-tabs">${visibleProfileTabs.map(([key, label]) => `<button class="profile-tab ${key === tab ? "is-active" : ""}" data-profile-tab="${key}">${label}</button>`).join("")}</div><div class="profile-tab-content" id="profileTabContent"></div></div>`, true);
+  const signOutButton = '<button class="text-button profile-sign-out" id="signOutButton" type="button">Выйти из аккаунта</button>';
+  showModal(`<div id="profileModal"><div class="modal-eyebrow">Аккаунт LanceFlow</div><div class="profile-modal-heading"><div><h2 class="modal-title">Мой профиль</h2><p class="modal-lead">Вход выполнен: ${escapeHtml(state.profile.email)}</p>${signOutButton}</div><div class="profile-avatar-control"><button class="profile-avatar-button" id="profileAvatarButton" type="button" aria-label="Загрузить фотографию"><span class="profile-large-avatar" id="profileLargeAvatar"></span><small>Изменить фото</small></button><label class="avatar-color-control">Фон <input id="profileAvatarColor" type="color" value="${escapeHtml(safeAvatarColor())}" aria-label="Цвет фона аватара"></label><input id="profileAvatarFile" type="file" accept="image/*" hidden></div></div><div class="experience-panel" id="experiencePanel"></div><form id="profileForm" class="profile-edit-form"><label class="form-field"><span>Имя</span><input name="name" required maxlength="50" value="${escapeHtml(state.profile.name)}"></label><div class="form-row"><label class="form-field"><span>Город</span><input name="city" maxlength="60" value="${escapeHtml(state.profile.city)}" placeholder="Например, Казань"></label><label class="form-field"><span>Специализация</span><input name="specialization" maxlength="80" value="${escapeHtml(state.profile.specialization)}" placeholder="Например, веб-дизайн"></label></div><label class="form-field"><span>О себе</span><textarea name="about" rows="2" maxlength="300" placeholder="Коротко расскажите о себе">${escapeHtml(state.profile.about)}</textarea></label><div class="form-row"><label class="form-field"><span>Ссылка на портфолио</span><input name="portfolioUrl" type="url" maxlength="300" value="${escapeHtml(state.profile.portfolioUrl || "")}" placeholder="https://example.com"></label><label class="form-field"><span>Telegram / Контакт</span><input name="contact" maxlength="100" value="${escapeHtml(state.profile.contact || "")}" placeholder="@username или телефон"></label></div><button class="text-button profile-save" type="submit">Сохранить профиль</button></form><div class="achievements-block"><h3 class="subsection-title">Полка ачивок</h3><div class="achievement-shelf" id="achievementShelf"></div></div><div class="profile-tabs">${visibleProfileTabs.map(([key, label]) => `<button class="profile-tab ${key === tab ? "is-active" : ""}" data-profile-tab="${key}">${label}</button>`).join("")}</div><div class="profile-tab-content" id="profileTabContent"></div></div>`, true);
   renderProfileAvatar($(".avatar"));
   renderProfileAvatar($("#profileLargeAvatar"));
   renderExperiencePanel();
@@ -1302,14 +1322,14 @@ async function loadAdminFeedback() {
   }
 }
 
-function openAuthModal(mode = "signin") {
+function openAuthModal(mode = "signin", prompt = "") {
   state.authMode = mode;
   const title = mode === "signup" ? "Создать аккаунт" : "Войти в LanceFlow";
   const submitLabel = mode === "signup" ? "Зарегистрироваться" : "Войти";
   const notice = window.sb
     ? "Email-вход доступен через Supabase. Для регистрации может потребоваться подтверждение почты."
     : `${window.sbConfigError || "Supabase пока не подключён."} Можно продолжить пользоваться LanceFlow в локальном режиме.`;
-  showModal(`<div class="modal-eyebrow">LanceFlow · аккаунт</div><h2 class="modal-title">${title}</h2><div class="auth-mode-switch"><button type="button" data-auth-mode="signin" class="${mode === "signin" ? "is-active" : ""}">Войти</button><button type="button" data-auth-mode="signup" class="${mode === "signup" ? "is-active" : ""}">Создать аккаунт</button></div><form id="authForm" class="modal-form auth-form" data-auth-mode="${mode}"><label class="form-field"><span>Email</span><input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label class="form-field"><span>Пароль</span><input name="password" type="password" autocomplete="${mode === "signup" ? "new-password" : "current-password"}" required minlength="8" placeholder="Не менее 8 символов"></label><button class="primary-button modal-submit" type="submit">${submitLabel}</button></form><div class="auth-divider"><span>или</span></div><button class="google-auth-button" type="button" id="googleSignIn"><span class="google-mark">G</span>Продолжить через Google</button><p class="auth-notice">${escapeHtml(notice)}</p>`);
+  showModal(`<div class="modal-eyebrow">LanceFlow · аккаунт</div><h2 class="modal-title">${title}</h2>${prompt ? `<p class="modal-lead">${escapeHtml(prompt)}</p>` : ""}<div class="auth-mode-switch"><button type="button" data-auth-mode="signin" class="${mode === "signin" ? "is-active" : ""}">Войти</button><button type="button" data-auth-mode="signup" class="${mode === "signup" ? "is-active" : ""}">Создать аккаунт</button></div><form id="authForm" class="modal-form auth-form" data-auth-mode="${mode}"><label class="form-field"><span>Email</span><input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label class="form-field"><span>Пароль</span><input name="password" type="password" autocomplete="${mode === "signup" ? "new-password" : "current-password"}" required minlength="8" placeholder="Не менее 8 символов"></label><button class="primary-button modal-submit" type="submit">${submitLabel}</button></form><div class="auth-divider"><span>или</span></div><button class="google-auth-button" type="button" id="googleSignIn"><span class="google-mark">G</span>Продолжить через Google</button><p class="auth-notice">${escapeHtml(notice)}</p>`);
 }
 
 async function deleteCustomListing(type, id) {
@@ -1372,6 +1392,7 @@ function importBackup(file) {
 }
 
 function openProposal(order) {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы откликнуться на заказ.")) return;
   const isOrderAuthor = Boolean(order.userId && order.userId === state.profile.id) || Boolean(order.custom && !order.isDb);
   if (isOrderAuthor) {
     notify("Нельзя откликнуться на собственный заказ.");
@@ -1425,6 +1446,7 @@ function openOrderDetails(order) {
 }
 
 function createDeal(details) {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы начать сделку.")) return;
   const userId = state.session?.user?.id || "";
   const dealRole = details.role || (state.role === "freelancer" ? "seller" : "buyer");
   const buyerId = details.buyerId || (dealRole === "buyer" ? userId : "");
@@ -1461,6 +1483,7 @@ function createDeal(details) {
 const dealStages = ["Согласование ТЗ", "В работе", "На проверке", "Завершено и отзыв"];
 
 function openDealChat(dealId, fetchRemote = true) {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы открыть чат сделки.")) return;
   const deal = state.deals.find(item => item.id === dealId);
   if (!deal) return;
   state.activeDeal = deal;
@@ -1620,6 +1643,7 @@ function findReviewTarget(value) {
 }
 
 function openReviewResponseForm(service, review) {
+  if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы ответить на отзыв.")) return;
   state.reviewReturnView = state.activePublicProfile === service.seller && $("#appModal").classList.contains("is-open")
     ? { type: "profile", name: service.seller }
     : $("#serviceDrawer").classList.contains("is-open") ? { type: "drawer" } : null;
@@ -1767,6 +1791,25 @@ $$(".role-button").forEach(button => button.classList.toggle("is-active", button
 checkAchievements();
 
 document.addEventListener("click", event => {
+  const quickCategoryToggle = event.target.closest("#categoryQuickButton");
+  if (quickCategoryToggle) {
+    const menu = $("#headerCategoryOptions");
+    menu.hidden = !menu.hidden;
+    quickCategoryToggle.setAttribute("aria-expanded", String(!menu.hidden));
+    return;
+  }
+  const quickCategoryOption = event.target.closest("[data-quick-category]");
+  if (quickCategoryOption) {
+    state.category = quickCategoryOption.dataset.quickCategory;
+    $("#headerCategoryOptions").hidden = true;
+    $("#categoryQuickButton").setAttribute("aria-expanded", "false");
+    renderMarket();
+    return;
+  }
+  if (!event.target.closest(".category-quick-filter")) {
+    $("#headerCategoryOptions").hidden = true;
+    $("#categoryQuickButton").setAttribute("aria-expanded", "false");
+  }
   const viewButton = event.target.closest("[data-view]");
   if (viewButton) return setView(viewButton.dataset.view);
   const mobileButton = event.target.closest("[data-mobile]");
@@ -1821,6 +1864,7 @@ document.addEventListener("click", event => {
   }
   const switchRoleForProposal = event.target.closest("[data-switch-role-proposal]");
   if (switchRoleForProposal) {
+    if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы откликнуться на заказ.")) return;
     const order = orders.find(item => item.id === switchRoleForProposal.dataset.switchRoleProposal);
     state.role = "freelancer";
     $$(".role-button").forEach(button => button.classList.toggle("is-active", button.dataset.role === "freelancer"));
@@ -1829,6 +1873,7 @@ document.addEventListener("click", event => {
   }
   const createType = event.target.closest("[data-create-type]");
   if (createType) {
+    if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы размещать заказы и услуги.")) return;
     if (createType.dataset.createType === "order") {
       Object.assign(orderDraft, { step: 1, category: "", requirements: [], title: "", budget: "", deadline: "", description: "", paymentScheme: paymentSchemes[0] });
       renderOrderWizard();
@@ -1848,7 +1893,7 @@ document.addEventListener("click", event => {
     reservePioneerSpot();
   }
   if (event.target.closest("[data-open-auth]")) {
-    if (state.profile.loggedIn) openProfile();
+    if (isAuthenticated()) openProfile();
     else openAuthModal();
   }
   const authModeButton = event.target.closest("[data-auth-mode]");
@@ -1982,6 +2027,7 @@ document.addEventListener("click", event => {
   }
   if (event.target.closest("#browseMore")) notify("Вы посмотрели все актуальные предложения.");
   if (event.target.closest("#orderService") && state.activeService) {
+    if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы заказать услугу.")) return;
     const selectedOptions = (state.activeService.options || defaultServiceOptions).filter(option => $(`[data-option="${CSS.escape(option.id)}"]`)?.checked);
     const percent = selectedOptions.filter(option => option.kind === "percent").reduce((total, option) => total + Number(option.value), 0);
     const fixed = selectedOptions.filter(option => option.kind !== "percent").reduce((total, option) => total + Number(option.value), 0);
@@ -2004,6 +2050,7 @@ document.addEventListener("click", event => {
   if (openDealButton) openDealChat(openDealButton.dataset.openDeal);
   const acceptButton = event.target.closest("[data-accept-proposal]");
   if (acceptButton) {
+    if (!requireAuthentication("Войдите или зарегистрируйтесь, чтобы начать сделку.")) return;
     const [orderId, proposalId] = acceptButton.dataset.acceptProposal.split(":");
     const order = orders.find(item => item.id === orderId);
     const proposal = order?.proposals?.find(item => item.id === proposalId);
@@ -2097,6 +2144,11 @@ document.addEventListener("click", event => {
 
 document.addEventListener("submit", async event => {
   const form = event.target;
+  if (["servicePublishForm", "orderPublishForm", "proposalForm", "chatMessageForm", "reviewResponseForm", "profileForm", "dealPaymentForm", "resultLinkForm", "reviewForm"].includes(form.id) &&
+      !requireAuthentication("Войдите или зарегистрируйтесь, чтобы выполнить это действие.")) {
+    event.preventDefault();
+    return;
+  }
   if (form.id === "servicePublishForm") {
     event.preventDefault();
     const formData = new FormData(form);
@@ -2231,6 +2283,7 @@ document.addEventListener("submit", async event => {
     state.profile = {
       ...state.profile,
       name: nextName,
+      avatarColor: safeAvatarColor(),
       city: String(formData.get("city")).trim(),
       specialization: String(formData.get("specialization")).trim(),
       about: String(formData.get("about")).trim(),
@@ -2453,17 +2506,22 @@ document.addEventListener("change", event => {
     if (file) uploadProfileAvatar(file);
   }
   if (event.target.id === "profileAvatarColor") {
-    const previousColor = state.profile.avatarColor;
-    state.profile.avatarColor = event.target.value;
-    if (!saveData()) {
-      state.profile.avatarColor = previousColor;
-      event.target.value = previousColor || "#e98275";
-    }
-    renderProfileAvatar($(".avatar"));
-    renderProfileAvatar($("#profileLargeAvatar"));
-    void upsertSupabaseProfile();
+    updateProfileAvatarColor(event.target);
   }
 });
+document.addEventListener("input", event => {
+  if (event.target.id === "profileAvatarColor") updateProfileAvatarColor(event.target);
+});
+function updateProfileAvatarColor(input) {
+  const previousColor = state.profile.avatarColor;
+  state.profile.avatarColor = input.value;
+  if (!saveData()) {
+    state.profile.avatarColor = previousColor;
+    input.value = safeAvatarColor();
+  }
+  renderProfileAvatar($(".avatar"));
+  renderProfileAvatar($("#profileLargeAvatar"));
+}
 $("#headerSearch").addEventListener("input", event => updateQuery(event.target.value));
 document.addEventListener("input", event => {
   if (event.target.matches('#orderPublishForm input[name="title"]')) {
@@ -2504,6 +2562,8 @@ document.addEventListener("keydown", event => {
     closeDrawer();
     closeCompare();
     closeModal();
+    $("#headerCategoryOptions").hidden = true;
+    $("#categoryQuickButton").setAttribute("aria-expanded", "false");
     $("#notificationPopover").hidden = true;
     $("#notificationToggle").setAttribute("aria-expanded", "false");
   }
